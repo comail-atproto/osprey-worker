@@ -11,11 +11,12 @@ Images are published to `ghcr.io/comail-atproto/osprey-worker` with a
 [package page](https://github.com/orgs/comail-atproto/packages/container/package/osprey-worker)
 and pin its `sha256` digest in your deployment configuration.
 
-The image contains the worker and its dependencies. Supply your own rules,
-configuration and services using the [upstream documentation](https://github.com/roostorg/osprey#readme).
-Check those integrations before upgrading; the image smoke test covers startup only.
+Use the [upstream documentation](https://github.com/roostorg/osprey#readme)
+to configure your rules and the services the worker connects to. The image
+smoke test checks startup without a network. Test your own rules and service
+connections before upgrading.
 
-There's also some Kafka authentication stuff that you can read about here: [Configure Kafka authentication](kafka-auth.md).
+See [Configure Kafka authentication](kafka-auth.md) for the worker's Kafka settings.
 
 ## Build locally
 
@@ -32,9 +33,9 @@ docker buildx bake --load worker
 bash scripts/smoke-test.sh "$IMAGE"
 ```
 
-The test checks the image's architecture and source revisions, then starts the
-worker CLI with networking disabled to catch missing startup dependencies. It also
-checks the applied patch, effective lockfile and installed Kafka version.
+The smoke test checks the architecture, source revisions, applied patch,
+effective lockfile and installed Kafka library. It also starts the worker CLI
+with networking disabled to catch missing dependencies.
 
 ## How it is built
 
@@ -43,10 +44,10 @@ checks the applied patch, effective lockfile and installed Kafka version.
 - `docker-bake.hcl` builds the pinned upstream recipe with the SSH client in place of the server package. It rejects unexpected changes to that install line.
 - `Dockerfile` prepares the workspace packages, installs the Kafka adapter, and enables offline package resolution.
 
-Dependabot proposes weekly updates to the source, base image and GitHub Actions.
-Its pull requests are approved and merged automatically after all required
-checks pass. Before publishing, a fresh job restores the tested image and
-repeats the offline startup check. Each release records its source revisions,
+Dependabot proposes weekly updates to the source, base image and GitHub
+Actions. Eligible Dependabot PRs can merge automatically after required checks
+pass. The publish job restores the tested image and repeats the offline
+startup check. Each release records its source revisions,
 build inputs and a GitHub build attestation. Provenance records the original
 upstream lock hash separately from the patch hash and effective image lock hash,
 along with the installed kafka-python version.
