@@ -12,15 +12,37 @@ shellcheck scripts/*.sh
 actionlint .github/workflows/*.yml
 bash scripts/test-publish.sh
 bash scripts/test-auto-merge-dependabot.sh
+python3 -B -m unittest scripts/test_image_ssh_keys.py scripts/test_image_scan_policy.py
 git diff --check
 ```
 
 Pull requests run these checks, dependency review and a native `linux/amd64`
 image build with an offline startup test and an OSV scan of the exported image.
-The `worker-vulnerability-report-<commit>` artifact contains the report,
-scan log, scanner version and image archive checksum. Findings are recorded
-for triage. Review extraction warnings in the log with the findings.
-Scanner failures block the build.
+The `worker-vulnerability-report-<commit>` artifact contains the full report,
+scan log, scanner version and image archive checksum. The scan blocks the
+build if the scanner fails or if a finding has a CVSS score of at least 9.0
+and OSV lists a fix for the same package and ecosystem. For Debian packages,
+a fix for another Debian release does not count. Review lower scores,
+critical findings without a listed fix, unscored findings and extraction
+warnings in the retained artifacts.
+
+The [December 10 image scan](https://github.com/comail-atproto/osprey-worker/actions/runs/48479479483)
+reported critical findings for Debian's curl, Cyrus SASL and glibc with no
+fixed version listed for Debian 13. Check those against Debian's tracker
+when updating the base image. The scan also found high-severity issues in
+upstream Python dependencies including dnspython, ddtrace, Flask, Gunicorn,
+Jinja2, and urllib3. Adopt fixes through the pinned upstream source. In
+particular, the upstream lock still selects dnspython 2.9.0 and
+[GHSA-vvf4-9x63-8xvv](https://github.com/advisories/GHSA-vvf4-9x63-8xvv)
+is fixed in 2.9.2.
+
+OSV could not extract the bundled `ensurepip` setuptools 79.0.1 wheel.
+The separate review tracked in [#19](https://github.com/comail-atproto/osprey-worker/issues/19)
+found all seven advisories from its 17 bundled distributions in the main
+image report. Keep the warning visible and repeat the wheel inventory if
+the Python base or the bundled wheel changes. Keep tracking the installed
+setuptools copies and their vendored packages in the image report.
+
 The startup test does not exercise rules, Kafka or PostgreSQL; deployments
 need their own integration tests.
 Pushes to `source/**` run the same build checks without publishing an image.

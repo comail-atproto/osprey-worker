@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+script_dir="$(cd "$(dirname "$0")" && pwd)"
 cd "${1:?Directory containing worker.tar is required}"
 sha256sum --check worker.tar.sha256
 
@@ -21,4 +22,9 @@ case "$result" in
   1) echo "OSV reported vulnerabilities. Review worker-osv.json." ;;
   *) exit "$result" ;;
 esac
-jq -e 'type == "object" and has("results")' worker-osv.json >/dev/null
+blockers="$(jq -ce -f "$script_dir/image-scan-policy.jq" worker-osv.json)"
+if [[ "$blockers" != '[]' ]]; then
+  jq -r '.[] | "Critical (CVSS \(.score)): \(.name) \(.version) [\(.ecosystem)] \(.ids | join(", "))"' \
+    <<<"$blockers" >&2
+  exit 1
+fi
