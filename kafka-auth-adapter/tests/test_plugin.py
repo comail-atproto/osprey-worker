@@ -13,23 +13,10 @@ class FakeConfig:
     def __init__(self, **values):
         self.values = values
 
-    def get_str(self, name, default=None):
-        return self.values.get(name, default)
-
-    def get_optional_str(self, name):
-        return self.values.get(name)
-
-    def get_str_list(self, name, default=None):
-        return self.values.get(name, default)
-
-    def get_bool(self, name, default=False):
-        return self.values.get(name, default)
-
-    def expect_str(self, name):
-        return self.values[name]
-
-    def expect_str_list(self, name):
-        return self.values[name]
+    get_str = get_str_list = lambda self, name, default=None: self.values.get(name, default)
+    get_optional_str = lambda self, name: self.values.get(name)
+    get_bool = lambda self, name, default=False: self.values.get(name, default)
+    expect_str = expect_str_list = lambda self, name: self.values[name]
 
 
 def create_password_file(test_case, content: str) -> Path:
@@ -60,8 +47,8 @@ class KafkaAuthOptionsTests(unittest.TestCase):
             kafka_auth_options(environment),
         )
 
-    def test_credentials_reject_nul_and_extra_line_endings(self):
-        for password in ("nul\0value", "extra\n\n", "extra\r\n\n"):
+    def test_credentials_reject_nul_and_multiline_values(self):
+        for password in ("nul\0value", "extra\n\n", "extra\r\n\n", "first-line\nsecond-line\n"):
             with self.subTest(password=password):
                 password_file = create_password_file(self, password)
                 with self.assertRaisesRegex(RuntimeError, "password file"):
@@ -103,16 +90,6 @@ class KafkaAuthOptionsTests(unittest.TestCase):
                 self.assertNotIn("synthetic-user", str(raised.exception))
                 self.assertNotIn(str(path), str(raised.exception))
 
-    def test_multiline_password_files_fail(self):
-        password_file = create_password_file(self, "first-line\nsecond-line\n")
-        with self.assertRaisesRegex(RuntimeError, "password file"):
-            kafka_auth_options(
-                {
-                    "COMAIL_KAFKA_USERNAME": "synthetic-user",
-                    "COMAIL_KAFKA_PASSWORD_FILE": str(password_file),
-                }
-            )
-
 
 class KafkaPluginTests(unittest.TestCase):
     def test_adapter_is_installed_as_an_osprey_plugin(self):
@@ -136,32 +113,12 @@ class KafkaPluginTests(unittest.TestCase):
         consumer_factory.assert_not_called()
         stream_factory.assert_not_called()
 
-    def test_input_plugin_passes_authentication_options_from_the_runtime_file(self):
-        password_file = create_password_file(self, "synthetic-password\n")
-        config = FakeConfig(OSPREY_KAFKA_BOOTSTRAP_SERVERS=["kafka:9092"])
-        with (
-            patch.dict(
-                "os.environ",
-                {
-                    "COMAIL_KAFKA_USERNAME": "worker",
-                    "COMAIL_KAFKA_PASSWORD_FILE": str(password_file),
-                },
-                clear=True,
-            ),
-            patch.object(plugin, "PatchedKafkaConsumer") as consumer_factory,
-            patch.object(plugin, "KafkaInputStream", return_value=object()),
-        ):
-            plugin.register_input_stream(config)
-        self.assertEqual("SASL_PLAINTEXT", consumer_factory.call_args.kwargs["security_protocol"])
-        self.assertEqual("PLAIN", consumer_factory.call_args.kwargs["sasl_mechanism"])
-        self.assertEqual("worker", consumer_factory.call_args.kwargs["sasl_plain_username"])
-        self.assertEqual("synthetic-password", consumer_factory.call_args.kwargs["sasl_plain_password"])
-
     def test_installed_plugin_manager_selects_comail_input_over_upstream_example(self):
         from atproto_plugin import register_plugins as atproto_plugin
 
         config = FakeConfig(
             OSPREY_KAFKA_INPUT_STREAM_CLIENT_ID="synthetic-worker",
+            OSPREY_KAFKA_INPUT_STREAM_CLIENT_ID_SUFFIX="1",
             OSPREY_KAFKA_INPUT_STREAM_TOPIC="synthetic.input",
             OSPREY_KAFKA_BOOTSTRAP_SERVERS=["kafka:9092"],
             OSPREY_KAFKA_GROUP_ID="synthetic-group",
@@ -187,7 +144,7 @@ class KafkaPluginTests(unittest.TestCase):
         self.assertEqual(
             {
                 "bootstrap_servers": ["kafka:9092"],
-                "client_id": "synthetic-worker",
+                "client_id": "synthetic-worker-1",
                 "group_id": "synthetic-group",
                 "partition_assignment_strategy": (plugin.RoundRobinPartitionAssignor,),
                 "security_protocol": "SASL_PLAINTEXT",
