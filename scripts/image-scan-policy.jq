@@ -7,7 +7,8 @@ def has_fix($package; $ids):
     any(.affected[]?;
       .package.ecosystem == $package.ecosystem and
       (.package | package_name) == ($package | package_name) and
-      any(.ranges[]?.events[]?; (.fixed // "") != "")));
+      any(.ranges[]? | select(.type == "ECOSYSTEM" or .type == "SEMVER") | .events[]?;
+        (.fixed // "") != "")));
 
 if type != "object" or (has("results") | not) or
    (.results != null and (.results | type) != "array")

@@ -21,10 +21,11 @@ image build with an offline startup test and an OSV scan of the exported image.
 The `worker-vulnerability-report-<commit>` artifact contains the full report,
 scan log, scanner version and image archive checksum. The scan blocks the
 build if the scanner fails or if a finding has a CVSS score of at least 9.0
-and OSV lists a fix for the same package and ecosystem. For Debian packages,
-a fix for another Debian release does not count. Review lower scores,
-critical findings without a listed fix, unscored findings and extraction
-warnings in the retained artifacts.
+and OSV lists a fixed version for the same package and ecosystem, including
+the Debian release for Debian packages. Review lower scores, unscored
+findings, extraction warnings, and critical findings without a fixed package
+version in the retained artifacts. That includes findings with a Git commit
+as the only listed fix.
 
 The [December 10 image scan](https://github.com/comail-atproto/osprey-worker/actions/runs/48479479483)
 reported critical findings for Debian's curl, Cyrus SASL and glibc with no
