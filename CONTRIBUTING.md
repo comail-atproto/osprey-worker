@@ -11,7 +11,6 @@ shellcheck scripts/*.sh
 actionlint .github/workflows/*.yml
 python3 -B -m unittest scripts/test_image_ssh_keys.py
 bash scripts/test-publish.sh
-bash scripts/test-publish-eligibility.sh
 bash scripts/test-auto-merge-dependabot.sh
 bash scripts/test-upstream-recipe.sh
 git diff --check
