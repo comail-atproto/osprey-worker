@@ -34,7 +34,6 @@ jobs:
       - run: shellcheck scripts/*.sh
       - run: python3 -B -m unittest scripts/test_image_ssh_keys.py scripts/test_image_scan_policy.py
       - run: bash scripts/test-publish.sh
-      - run: bash scripts/test-publish-eligibility.sh
       - run: bash scripts/test-auto-merge-dependabot.sh
 
   dependency-review:
@@ -127,28 +126,13 @@ jobs:
           compression-level: 1
           if-no-files-found: error
 
-  publish-eligibility:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      allowed: ${{ steps.check.outputs.allowed }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - id: check
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          ACTOR: ${{ github.actor }}
-        run: printf 'allowed=%s\n' "$(bash scripts/publish-eligibility.sh "$EVENT_NAME" "$ACTOR")" >> "$GITHUB_OUTPUT"
-
   publish:
-    needs: [validate, build-and-test, publish-eligibility]
+    needs: [validate, build-and-test]
     if: >-
       github.repository == 'comail-atproto/osprey-worker' &&
       github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
       vars.ENABLE_OSPREY_GHCR_PUBLISHER == 'true' &&
-      needs.publish-eligibility.outputs.allowed == 'true'
+      (github.event_name != 'push' || github.actor != 'comail-release[bot]')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: release

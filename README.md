@@ -1,26 +1,16 @@
 # Osprey worker image
 
-Container images for the [Osprey rule-evaluation worker](https://github.com/roostorg/osprey),
-with dependencies installed at build time so startup works without package downloads.
-The supported platform is `linux/amd64`.
+`linux/amd64` container images for the [Osprey rule-evaluation worker](https://github.com/roostorg/osprey), built with dependencies preinstalled for offline startup.
 
 ## Use the image
 
-Images are published to `ghcr.io/comail-atproto/osprey-worker` with a
-`build-<commit>` tag. Choose a version from the
-[package page](https://github.com/orgs/comail-atproto/packages/container/package/osprey-worker)
-and pin its `sha256` digest in your deployment configuration.
+Images publish to `ghcr.io/comail-atproto/osprey-worker` with `build-<commit>` tags. Pick a version from the [package page](https://github.com/orgs/comail-atproto/packages/container/package/osprey-worker) and pin its `sha256` digest in deployment configs.
 
-Use the [upstream documentation](https://github.com/roostorg/osprey#readme)
-to configure your rules and the services the worker connects to. The image
-smoke test checks startup without a network. Test your own rules and service
-connections before upgrading.
-
-See [Configure Kafka authentication](kafka-auth.md) for the worker's Kafka settings.
+Configure rules and upstream connections using the [Osprey docs](https://github.com/roostorg/osprey#readme), and see [kafka-auth.md](kafka-auth.md) for SASL settings. The image smoke test verifies offline CLI startup; run your own rule and service integration checks before upgrading.
 
 ## Build locally
 
-Install Docker Engine with Buildx, then run:
+Requires Docker Engine with Buildx:
 
 ```sh
 git clone --recurse-submodules https://github.com/comail-atproto/osprey-worker.git
@@ -33,28 +23,17 @@ docker buildx bake --load worker
 bash scripts/smoke-test.sh "$IMAGE"
 ```
 
-The smoke test checks the architecture, source revisions, applied patch,
-effective lockfile and installed Kafka library. It also starts the worker CLI
-with networking disabled to catch missing dependencies.
+`scripts/smoke-test.sh` checks image architecture, source revisions, applied patch, lockfile hash, installed `kafka-python` version, and offline worker CLI startup.
 
-## How it is built
+## Build layout
 
-- `upstream/` pins the original application source as a Git submodule.
-- `Dockerfile.python` pins the Python base image by digest.
-- `docker-bake.hcl` builds the pinned upstream recipe with the SSH client in place of the server package. It rejects unexpected changes to that install line.
-- `Dockerfile` prepares the workspace packages, installs the Kafka adapter, and enables offline package resolution.
+- `upstream/`: pinned Osprey Git submodule.
+- `Dockerfile.python`: digest-pinned Python 3.11 base image (`UV_NO_DEV=true`).
+- `docker-bake.hcl`: replaces upstream's `ssh` server install with `openssh-client` and fails if that install line changes.
+- `Dockerfile`: applies the Kafka patch, installs the Kafka auth adapter, runs its unit tests, purges build compilers, and sets `UV_OFFLINE=true`.
 
-Dependabot proposes weekly updates to the source, base image and GitHub
-Actions. Eligible Dependabot PRs can merge automatically after required checks
-pass. The publish job restores the tested image and repeats the offline
-startup check. Each release records its source revisions,
-build inputs and a GitHub build attestation. Provenance records the original
-upstream lock hash separately from the patch hash and effective image lock hash,
-along with the installed kafka-python version.
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) for checks and release setup.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for CI checks, Dependabot rules, and release provenance.
 
 ## License
 
-This packaging is under [Apache-2.0](LICENSE). The pinned
-[upstream source](upstream) includes Osprey's copyright and Apache-2.0 license.
+Packaging is licensed under [Apache-2.0](LICENSE). The `upstream/` submodule carries Osprey's copyright and Apache-2.0 license.

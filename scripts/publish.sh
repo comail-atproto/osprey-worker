@@ -8,10 +8,12 @@ set -euo pipefail
 image="ghcr.io/comail-atproto/osprey-worker:build-$GITHUB_SHA"
 [[ "$(git -C upstream rev-parse HEAD)" == "$(git ls-tree HEAD upstream | awk '{print $3}')" ]]
 
-patch_sha256=$(sha256sum patches/kafka-python-2.3.3.patch | awk '{print $1}')
-image_patch_sha256=$(docker run --rm --network none --entrypoint sha256sum "$image" /usr/local/share/osprey-kafka.patch | awk '{print $1}')
-[[ "$patch_sha256" == "$image_patch_sha256" ]]
-effective_lock_sha256=$(docker run --rm --network none --entrypoint sha256sum "$image" /osprey/uv.lock | awk '{print $1}')
+file_sha() { sha256sum "$1" | awk '{print $1}'; }
+image_sha() { docker run --rm --network none --entrypoint sha256sum "$image" "$1" | awk '{print $1}'; }
+
+patch_sha256=$(file_sha patches/kafka-python-2.3.3.patch)
+[[ "$patch_sha256" == "$(image_sha /usr/local/share/osprey-kafka.patch)" ]]
+effective_lock_sha256=$(image_sha /osprey/uv.lock)
 kafka_python_version=$(docker run --rm --network none --entrypoint /osprey/.venv/bin/python "$image" -c 'import kafka; print(kafka.__version__)')
 [[ "$kafka_python_version" == 2.3.3 ]]
 
@@ -26,13 +28,13 @@ jq -n \
   --arg config_id "$config_id" \
   --arg source_revision "$(git -C upstream rev-parse HEAD)" \
   --arg source_tree "$(git -C upstream rev-parse 'HEAD^{tree}')" \
-  --arg recipe_sha256 "$(sha256sum upstream/osprey_worker/Dockerfile | awk '{print $1}')" \
-  --arg lock_sha256 "$(sha256sum upstream/uv.lock | awk '{print $1}')" \
+  --arg recipe_sha256 "$(file_sha upstream/osprey_worker/Dockerfile)" \
+  --arg lock_sha256 "$(file_sha upstream/uv.lock)" \
   --arg patch_sha256 "$patch_sha256" \
   --arg effective_lock_sha256 "$effective_lock_sha256" \
   --arg kafka_python_version "$kafka_python_version" \
-  --arg runtime_recipe_sha256 "$(sha256sum Dockerfile | awk '{print $1}')" \
-  --arg base_recipe_sha256 "$(sha256sum Dockerfile.python | awk '{print $1}')" \
+  --arg runtime_recipe_sha256 "$(file_sha Dockerfile)" \
+  --arg base_recipe_sha256 "$(file_sha Dockerfile.python)" \
   --arg repository "$GITHUB_REPOSITORY" \
   --arg ref "$GITHUB_REF" \
   --arg commit "$GITHUB_SHA" \

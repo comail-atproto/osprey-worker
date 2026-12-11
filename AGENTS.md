@@ -1,6 +1,3 @@
 # Agent instructions
 
-Follow `CONTRIBUTING.md` for contribution requirements.
-
-Write all prose in plain English. Follow ASD-STE100 Simplified Technical English
-or Simple English Wikipedia style for issues, pull requests, comments, and docs.
+Follow `CONTRIBUTING.md`. Write plain English in ASD-STE100 or Simple English Wikipedia style across issues, pull requests, comments, and docs.

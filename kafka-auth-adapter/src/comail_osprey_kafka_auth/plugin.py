@@ -1,7 +1,8 @@
-import os
-import platform
 from collections.abc import Mapping, Sequence
+import os
 from pathlib import Path
+import platform
+
 from kafka import KafkaProducer
 from kafka.coordinator.assignors.roundrobin import RoundRobinPartitionAssignor
 from osprey.engine.executor.execution_context import Action
@@ -15,7 +16,6 @@ from osprey.worker.sinks.utils.kafka import PatchedKafkaConsumer
 
 
 def kafka_auth_options(environ: Mapping[str, str] | None = None) -> dict[str, str]:
-    """Read the optional SASL credentials without logging their values."""
     values = os.environ if environ is None else environ
     username = values.get("COMAIL_KAFKA_USERNAME")
     password_file = values.get("COMAIL_KAFKA_PASSWORD_FILE")
@@ -24,18 +24,15 @@ def kafka_auth_options(environ: Mapping[str, str] | None = None) -> dict[str, st
         return {}
     if not username or not password_file:
         raise RuntimeError("COMAIL_KAFKA_USERNAME and COMAIL_KAFKA_PASSWORD_FILE must both be set")
-    if "\n" in username or "\r" in username or "\0" in username:
+    if any(ch in username for ch in "\r\n\0"):
         raise RuntimeError("COMAIL_KAFKA_USERNAME must be a single line")
 
     try:
-        password = Path(password_file).read_text(encoding="utf-8")
+        raw = Path(password_file).read_text(encoding="utf-8")
     except (OSError, UnicodeError):
         raise RuntimeError("Kafka password file could not be read") from None
-    if password.endswith("\r\n"):
-        password = password[:-2]
-    elif password.endswith("\n"):
-        password = password[:-1]
-    if not password or "\n" in password or "\r" in password or "\0" in password:
+    password = raw[:-2] if raw.endswith("\r\n") else raw.removesuffix("\n")
+    if not password or any(ch in password for ch in "\r\n\0"):
         raise RuntimeError("Kafka password file must contain one non-empty line")
 
     return {
@@ -48,24 +45,19 @@ def kafka_auth_options(environ: Mapping[str, str] | None = None) -> dict[str, st
 
 @hookimpl_osprey(tryfirst=True)
 def register_input_stream(config: Config) -> BaseInputStream[BaseAckingContext[Action]] | None:
-    """Create Osprey's Kafka input stream with the same subscription settings."""
     auth_options = kafka_auth_options()
     if not auth_options:
         return None
 
     client_id = config.get_str("OSPREY_KAFKA_INPUT_STREAM_CLIENT_ID", platform.node())
-    client_id_suffix = config.get_optional_str("OSPREY_KAFKA_INPUT_STREAM_CLIENT_ID_SUFFIX")
-    input_topic = config.get_str("OSPREY_KAFKA_INPUT_STREAM_TOPIC", "osprey.actions_input")
-    bootstrap_servers = config.get_str_list("OSPREY_KAFKA_BOOTSTRAP_SERVERS", ["localhost"])
-    group_id = config.get_optional_str("OSPREY_KAFKA_GROUP_ID")
-    if client_id_suffix:
-        client_id = f"{client_id}-{client_id_suffix}"
+    if suffix := config.get_optional_str("OSPREY_KAFKA_INPUT_STREAM_CLIENT_ID_SUFFIX"):
+        client_id = f"{client_id}-{suffix}"
 
     consumer = PatchedKafkaConsumer(
-        input_topic,
-        bootstrap_servers=bootstrap_servers,
+        config.get_str("OSPREY_KAFKA_INPUT_STREAM_TOPIC", "osprey.actions_input"),
+        bootstrap_servers=config.get_str_list("OSPREY_KAFKA_BOOTSTRAP_SERVERS", ["localhost"]),
         client_id=client_id,
-        group_id=group_id,
+        group_id=config.get_optional_str("OSPREY_KAFKA_GROUP_ID"),
         partition_assignment_strategy=(RoundRobinPartitionAssignor,),
         **auth_options,
     )
@@ -74,25 +66,18 @@ def register_input_stream(config: Config) -> BaseInputStream[BaseAckingContext[A
 
 @hookimpl_osprey
 def register_output_sinks(config: Config) -> Sequence[BaseOutputSink]:
-    """Create the upstream Kafka output sink when Comail enables it."""
     auth_options = kafka_auth_options()
-    comail_output_enabled = config.get_bool("COMAIL_KAFKA_OUTPUT_SINK", False)
-    osprey_output_enabled = config.get_bool("OSPREY_KAFKA_OUTPUT_SINK", False)
-    if osprey_output_enabled and (comail_output_enabled or auth_options):
-        raise RuntimeError(
-            "Set OSPREY_KAFKA_OUTPUT_SINK=false when Kafka authentication is enabled"
-        )
-    if not comail_output_enabled:
+    comail_output = config.get_bool("COMAIL_KAFKA_OUTPUT_SINK", False)
+    if config.get_bool("OSPREY_KAFKA_OUTPUT_SINK", False) and (comail_output or auth_options):
+        raise RuntimeError("Set OSPREY_KAFKA_OUTPUT_SINK=false when Kafka authentication is enabled")
+    if not comail_output:
         return []
     if not auth_options:
         raise RuntimeError("COMAIL_KAFKA_OUTPUT_SINK requires Kafka authentication credentials")
 
-    output_topic = config.expect_str("OSPREY_KAFKA_OUTPUT_TOPIC")
-    bootstrap_servers = config.expect_str_list("OSPREY_KAFKA_BOOTSTRAP_SERVERS")
-    client_id = config.expect_str("OSPREY_KAFKA_OUTPUT_CLIENT_ID")
     producer = KafkaProducer(
-        bootstrap_servers=bootstrap_servers,
-        client_id=client_id,
+        bootstrap_servers=config.expect_str_list("OSPREY_KAFKA_BOOTSTRAP_SERVERS"),
+        client_id=config.expect_str("OSPREY_KAFKA_OUTPUT_CLIENT_ID"),
         **auth_options,
     )
-    return [KafkaOutputSink(kafka_topic=output_topic, kafka_producer=producer)]
+    return [KafkaOutputSink(kafka_topic=config.expect_str("OSPREY_KAFKA_OUTPUT_TOPIC"), kafka_producer=producer)]
