@@ -24,11 +24,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: scripts/image-scan-policy/go.mod
+          cache-dependency-path: scripts/image-scan-policy/go.sum
       - uses: raven-actions/actionlint@b2c081142d48083ced1b35912160cab58b91b816 # v2
         with:
           files: .github/workflows/*.yml
       - run: shellcheck scripts/*.sh
-      - run: python3 -B -m unittest scripts/test_image_ssh_keys.py
+      - run: python3 -B -m unittest scripts/test_image_ssh_keys.py scripts/test_image_scan_policy.py
       - run: bash scripts/test-publish.sh
       - run: bash scripts/test-auto-merge-dependabot.sh
 
@@ -91,6 +95,10 @@ jobs:
         run: |
           docker save --output worker.tar "$IMAGE"
           sha256sum worker.tar > worker.tar.sha256
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: scripts/image-scan-policy/go.mod
+          cache-dependency-path: scripts/image-scan-policy/go.sum
       - name: Scan the tested image for vulnerabilities
         id: image-scan
         timeout-minutes: 6
