@@ -12,11 +12,7 @@ set -euo pipefail
 case "$1 $2" in
   "push ghcr.io/comail-atproto/osprey-worker:build-"*) ;;
   "image inspect")
-    if [[ "$*" == *RepoDigests* ]]; then
-      printf '["ghcr.io/comail-atproto/osprey-worker@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]\n'
-    else
-      printf 'sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\n'
-    fi
+    printf '["ghcr.io/comail-atproto/osprey-worker@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]\n'
     ;;
   "run --rm")
     case "$*" in
