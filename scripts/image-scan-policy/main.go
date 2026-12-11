@@ -40,6 +40,7 @@ type packageFindings struct {
 		ID       string
 		Affected []struct {
 			Package  packageInfo
+			Versions []string
 			Ranges   []affectedRange
 			Severity []struct{ Type, Score string }
 		}
@@ -48,7 +49,10 @@ type packageFindings struct {
 
 type affectedRange struct {
 	Type   string
-	Events []struct{ Introduced, Fixed, Limit string }
+	Events []struct {
+		Introduced, Fixed, Limit string
+		LastAffected             string `json:"last_affected"`
+	}
 }
 
 var pythonNameSeparators = regexp.MustCompile(`[-_.]+`)
@@ -60,9 +64,9 @@ func (pkg packageInfo) normalizedName() string {
 	return pkg.Name
 }
 
-func (r affectedRange) fixes(pkg packageInfo) bool {
+func (r affectedRange) evaluate(pkg packageInfo) (applies, hasFix bool) {
 	if (r.Type != "ECOSYSTEM" && r.Type != "SEMVER") || pkg.Version == "" {
-		return false
+		return false, false
 	}
 	ecosystem := pkg.Ecosystem
 	if r.Type == "SEMVER" {
@@ -70,37 +74,43 @@ func (r affectedRange) fixes(pkg packageInfo) bool {
 	}
 	installed, err := semantic.Parse(pkg.Version, ecosystem)
 	if err != nil {
-		return false
+		return false, false
 	}
 
 	type transition struct {
 		version semantic.Version
-		fixed   bool
+		kind    string
 	}
 	var transitions []transition
 	var affected, hasLimit, beforeLimit bool
 	for _, event := range r.Events {
+		var version, kind string
 		switch {
 		case event.Limit != "":
 			hasLimit = true
 			order, err := installed.CompareStr(event.Limit)
 			beforeLimit = beforeLimit || event.Limit == "*" || (err == nil && order < 0)
+			continue
 		case event.Introduced == "0":
 			affected = true
-		case event.Introduced != "" || event.Fixed != "":
-			version := event.Introduced
-			if event.Fixed != "" {
-				version = event.Fixed
-			}
-			parsed, err := semantic.Parse(version, ecosystem)
-			if err != nil {
-				return false
-			}
-			transitions = append(transitions, transition{parsed, event.Fixed != ""})
+			continue
+		case event.Introduced != "":
+			version, kind = event.Introduced, "introduced"
+		case event.Fixed != "":
+			version, kind = event.Fixed, "fixed"
+		case event.LastAffected != "":
+			version, kind = event.LastAffected, "last_affected"
+		default:
+			continue
 		}
+		parsed, err := semantic.Parse(version, ecosystem)
+		if err != nil {
+			return false, false
+		}
+		transitions = append(transitions, transition{parsed, kind})
 	}
 	if hasLimit && !beforeLimit {
-		return false
+		return false, false
 	}
 	// OSV permits unsorted events. All versions here use the same comparator.
 	slices.SortStableFunc(transitions, func(a, b transition) int {
@@ -110,11 +120,14 @@ func (r affectedRange) fixes(pkg packageInfo) bool {
 	for _, event := range transitions {
 		order, _ := installed.Compare(event.version)
 		if order < 0 {
-			return affected && event.fixed
+			return affected, affected && event.kind == "fixed"
 		}
-		affected = !event.fixed
+		if order == 0 && event.kind == "last_affected" {
+			continue
+		}
+		affected = event.kind == "introduced"
 	}
-	return false
+	return affected, false
 }
 
 func cvssScore(kind, vector string) float64 {
@@ -177,12 +190,18 @@ func findBlockers(data []byte) ([]blocker, error) {
 							affected.Package.normalizedName() != pkg.normalizedName() {
 							continue
 						}
+						applies := slices.Contains(affected.Versions, pkg.Version)
+						for _, r := range affected.Ranges {
+							inRange, hasFix := r.evaluate(pkg)
+							applies = applies || inRange
+							fixable = fixable || hasFix
+						}
+						if !applies {
+							continue
+						}
 						for _, severity := range affected.Severity {
 							score = max(score, cvssScore(severity.Type, severity.Score))
 						}
-						fixable = fixable || slices.ContainsFunc(affected.Ranges, func(r affectedRange) bool {
-							return r.fixes(pkg)
-						})
 					}
 				}
 				if fixable && score >= 9 {

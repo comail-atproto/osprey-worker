@@ -132,6 +132,30 @@ class ImageScanPolicyTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout), [])
 
+    def test_uses_package_severity_only_for_the_installed_version(self):
+        cases = [
+            ([{"introduced": "2.0"}, {"fixed": "2.1"}], [], []),
+            ([{"introduced": "0"}, {"last_affected": "0.9"}], [], []),
+            ([{"introduced": "0"}, {"last_affected": "1.0"}], [], [9.8]),
+            ([], ["2.0"], []),
+            ([], ["1.0"], [9.8]),
+        ]
+        for events, versions, scores in cases:
+            with self.subTest(events=events, versions=versions):
+                package = advisory("", "Debian:13")
+                package["vulnerabilities"][1]["affected"].append({
+                    "package": {"name": "example", "ecosystem": "Debian:13"},
+                    "ranges": [{"type": "ECOSYSTEM", "events": events}] if events else [],
+                    "versions": versions,
+                    "severity": [{
+                        "type": "CVSS_V3",
+                        "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+                    }],
+                })
+                result = self.evaluate({"results": [{"packages": [package]}]})
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual([finding["score"] for finding in json.loads(result.stdout)], scores)
+
     def test_git_commit_fix_does_not_block_a_python_package(self):
         package = advisory("9.8", "PyPI")
         package["package"]["ecosystem"] = "PyPI"
