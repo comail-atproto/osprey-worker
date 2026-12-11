@@ -22,9 +22,9 @@ case "$result" in
   1) echo "OSV reported vulnerabilities. Review worker-osv.json." ;;
   *) exit "$result" ;;
 esac
-blockers="$(jq -ce -f "$script_dir/image-scan-policy.jq" worker-osv.json)"
+blockers="$(go -C "$script_dir/image-scan-policy" run -mod=readonly . <worker-osv.json)"
 if [[ "$blockers" != '[]' ]]; then
-  jq -r '.[] | "Critical (CVSS \(.score)): \(.name) \(.version) [\(.ecosystem)] \(.ids | join(", "))"' \
+  jq -r 'unique[] | "Critical (CVSS \(.score)): \(.name) \(.version) [\(.ecosystem)] \(.ids | join(", "))"' \
     <<<"$blockers" >&2
   exit 1
 fi

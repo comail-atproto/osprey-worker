@@ -1,10 +1,11 @@
 import json
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
 
-POLICY = Path(__file__).with_name("image-scan-policy.jq")
+POLICY = Path(__file__).with_name("image-scan-policy")
 
 
 def advisory(score, fix_ecosystem=None):
@@ -29,9 +30,19 @@ def advisory(score, fix_ecosystem=None):
 
 
 class ImageScanPolicyTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        build_dir = cls.enterClassContext(tempfile.TemporaryDirectory())
+        cls.policy = Path(build_dir) / "image-scan-policy"
+        subprocess.run(
+            ["go", "build", "-mod=readonly", "-o", str(cls.policy), "."],
+            cwd=POLICY,
+            check=True,
+        )
+
     def evaluate(self, report):
         return subprocess.run(
-            ["jq", "-c", "-f", str(POLICY)],
+            [str(self.policy)],
             input=json.dumps(report),
             text=True,
             capture_output=True,
@@ -63,6 +74,63 @@ class ImageScanPolicyTests(unittest.TestCase):
         result = self.evaluate({"results": [{"packages": [package]}]})
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(len(json.loads(result.stdout)), 1)
+
+    def test_ignores_a_fix_before_the_installed_affected_range(self):
+        package = advisory("9.8", "Debian:13")
+        package["package"]["version"] = "2.0"
+        events = package["vulnerabilities"][1]["affected"][0]["ranges"][0]["events"]
+        events.append({"introduced": "2.0"})
+        result = self.evaluate({"results": [{"packages": [package]}]})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), [])
+
+    def test_uses_debian_version_order_and_matches_unsorted_events(self):
+        package = advisory("9.8", "Debian:13")
+        package["package"]["version"] = "1:1.0-1+deb13u9"
+        affected = package["vulnerabilities"][1]["affected"][0]
+        affected["ranges"][0]["events"] = [
+            {"fixed": "1:1.0-1+deb13u10"},
+            {"introduced": "1:1.0-1+deb13u8"},
+        ]
+        result = self.evaluate({"results": [{"packages": [package]}]})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(json.loads(result.stdout)), 1)
+
+    def test_ignores_a_fix_for_an_affected_range_that_starts_later(self):
+        package = advisory("9.8", "Debian:13")
+        affected = package["vulnerabilities"][1]["affected"][0]
+        affected["ranges"].append({
+            "type": "ECOSYSTEM",
+            "events": [{"introduced": "0"}, {"last_affected": "1.0"}],
+        })
+        affected["ranges"][0]["events"] = [{"introduced": "2.0"}, {"fixed": "2.1"}]
+        result = self.evaluate({"results": [{"packages": [package]}]})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), [])
+
+    def test_blocks_when_the_affected_package_has_a_critical_cvss_vector(self):
+        package = advisory("", "Debian:13")
+        affected = package["vulnerabilities"][1]["affected"][0]
+        affected["severity"] = [{
+            "type": "CVSS_V3",
+            "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+        }]
+        result = self.evaluate({"results": [{"packages": [package]}]})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual([float(f["score"]) for f in json.loads(result.stdout)], [9.8])
+
+    def test_ignores_package_severity_from_a_different_ecosystem(self):
+        package = advisory("8.9", "Debian:13")
+        package["vulnerabilities"][1]["affected"].append({
+            "package": {"name": "example", "ecosystem": "Debian:14"},
+            "severity": [{
+                "type": "CVSS_V3",
+                "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+            }],
+        })
+        result = self.evaluate({"results": [{"packages": [package]}]})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), [])
 
     def test_git_commit_fix_does_not_block_a_python_package(self):
         package = advisory("9.8", "PyPI")
