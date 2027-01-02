@@ -2,7 +2,8 @@ ARG BASE_IMAGE
 FROM ${BASE_IMAGE}
 
 COPY patches/kafka-python-2.3.3.patch /usr/local/share/osprey-kafka.patch
-RUN git apply /usr/local/share/osprey-kafka.patch \
+COPY patches/dnspython-2.9.2.patch /usr/local/share/osprey-dnspython.patch
+RUN git apply /usr/local/share/osprey-kafka.patch /usr/local/share/osprey-dnspython.patch \
     && uv sync --locked --python=/usr/local/bin/python3.11
 COPY kafka-auth-adapter /tmp/comail-osprey-kafka-auth
 RUN uv pip install --offline --no-deps --no-build-isolation \

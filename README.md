@@ -23,14 +23,14 @@ docker buildx bake --load worker
 bash scripts/smoke-test.sh "$IMAGE"
 ```
 
-`scripts/smoke-test.sh` checks image architecture, source revisions, applied patch, lockfile hash, installed `kafka-python` version, and offline worker CLI startup.
+`scripts/smoke-test.sh` checks image architecture, source revisions, applied patches, lockfile hash, installed `kafka-python` and `dnspython` versions, and offline worker CLI startup.
 
 ## Build layout
 
 - `upstream/`: pinned Osprey Git submodule.
 - `Dockerfile.python`: digest-pinned Python 3.11 base image (`UV_NO_DEV=true`).
 - `docker-bake.hcl`: replaces upstream's `ssh` server install with `openssh-client` and fails if that install line changes.
-- `Dockerfile`: applies the Kafka patch, installs the Kafka auth adapter, runs its unit tests, purges build compilers, and sets `UV_OFFLINE=true`.
+- `Dockerfile`: applies the Kafka and `dnspython` patches, installs the Kafka auth adapter, runs its unit tests, purges build compilers, and sets `UV_OFFLINE=true`.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for CI checks, Dependabot rules, and release provenance.
 
