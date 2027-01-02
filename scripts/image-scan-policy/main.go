@@ -120,6 +120,9 @@ func (r affectedRange) evaluate(pkg packageInfo) (applies, hasFix bool) {
 	for _, event := range transitions {
 		order, _ := installed.Compare(event.version)
 		if order < 0 {
+			if affected && event.kind == "introduced" {
+				continue // A repeated start does not end the current range.
+			}
 			return affected, affected && event.kind == "fixed"
 		}
 		if order == 0 && event.kind == "last_affected" {

@@ -13,6 +13,7 @@ image_sha() { docker run --rm --network none --entrypoint sha256sum "$image" "$1
 
 patch_sha256=$(file_sha patches/kafka-python-2.3.3.patch)
 [[ "$patch_sha256" == "$(image_sha /usr/local/share/osprey-kafka.patch)" ]]
+dnspython_patch_sha256=$(file_sha patches/dnspython-2.9.2.patch)
 effective_lock_sha256=$(image_sha /osprey/uv.lock)
 kafka_python_version=$(docker run --rm --network none --entrypoint /osprey/.venv/bin/python "$image" -c 'import kafka; print(kafka.__version__)')
 [[ "$kafka_python_version" == 2.3.3 ]]
@@ -31,6 +32,7 @@ jq -n \
   --arg recipe_sha256 "$(file_sha upstream/osprey_worker/Dockerfile)" \
   --arg lock_sha256 "$(file_sha upstream/uv.lock)" \
   --arg patch_sha256 "$patch_sha256" \
+  --arg dnspython_patch_sha256 "$dnspython_patch_sha256" \
   --arg effective_lock_sha256 "$effective_lock_sha256" \
   --arg kafka_python_version "$kafka_python_version" \
   --arg runtime_recipe_sha256 "$(file_sha Dockerfile)" \
@@ -40,6 +42,6 @@ jq -n \
   --arg commit "$GITHUB_SHA" \
   --argjson run_id "$GITHUB_RUN_ID" \
   --arg url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
-  '{image:$image,config_id:$config_id,source_revision:$source_revision,source_tree:$source_tree,recipe_sha256:$recipe_sha256,lock_sha256:$lock_sha256,patch_sha256:$patch_sha256,effective_lock_sha256:$effective_lock_sha256,kafka_python_version:$kafka_python_version,runtime_recipe_sha256:$runtime_recipe_sha256,base_recipe_sha256:$base_recipe_sha256,builder:{repository:$repository,ref:$ref,commit:$commit,run_id:$run_id,url:$url}}' \
+  '{image:$image,config_id:$config_id,source_revision:$source_revision,source_tree:$source_tree,recipe_sha256:$recipe_sha256,lock_sha256:$lock_sha256,patch_sha256:$patch_sha256,dnspython_patch_sha256:$dnspython_patch_sha256,effective_lock_sha256:$effective_lock_sha256,kafka_python_version:$kafka_python_version,runtime_recipe_sha256:$runtime_recipe_sha256,base_recipe_sha256:$base_recipe_sha256,builder:{repository:$repository,ref:$ref,commit:$commit,run_id:$run_id,url:$url}}' \
   > "$RUNNER_TEMP/provenance.json"
 printf 'digest=%s\n' "$digest" >> "$GITHUB_OUTPUT"

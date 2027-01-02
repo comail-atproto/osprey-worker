@@ -84,6 +84,18 @@ class ImageScanPolicyTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout), [])
 
+    def test_repeated_introduced_events_do_not_hide_the_fix(self):
+        package = advisory("9.8", "Debian:13")
+        affected = package["vulnerabilities"][1]["affected"][0]
+        affected["ranges"][0]["events"] = [
+            {"introduced": "0"},
+            {"introduced": "2.0"},
+            {"fixed": "3.0"},
+        ]
+        result = self.evaluate({"results": [{"packages": [package]}]})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(json.loads(result.stdout)), 1)
+
     def test_uses_debian_version_order_and_matches_unsorted_events(self):
         package = advisory("9.8", "Debian:13")
         package["package"]["version"] = "1:1.0-1+deb13u9"
